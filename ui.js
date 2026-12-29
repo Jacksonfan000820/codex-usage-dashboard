@@ -46,7 +46,15 @@ let turns=[], rows=[], snapshotAt=0, failed=false, sorting="", direction=-1;
 let mask = localStorage.getItem("mask")!=="no";
 const speedOf = t => t && t.seconds>0 && t.responses ? t.output/t.seconds : null;
 const speedText = t => speedOf(t) == null ? "—" : speedOf(t).toFixed(1);
-const label = s => mask ? (s.agent?"子任务 ":"会话 ")+s.key.slice(-4).toUpperCase() : s.name;
+function label(s) {
+  const suffix=s.key.slice(-4).toUpperCase();
+  if(mask)return (s.agent?"子任务 ":"会话 ")+suffix;
+  if(!s.name||/^(?:会话 [A-F0-9]{4,12}|未命名对话 · [A-F0-9]{4})$/i.test(s.name)){
+    const ts=s.updated||s.turns?.at(-1)?.updated;
+    return "未命名对话 · "+(ts?dateTime(ts):suffix);
+  }
+  return s.name;
+}
 const projectLabel = s => mask ? "项目 "+s.projectKey.slice(-4).toUpperCase() : s.project;
 function setHTML(el, markup) {
   if (el._rendered !== markup) {el.innerHTML=markup;el._rendered=markup;}
@@ -78,7 +86,7 @@ function aggregate() {
       const last=group.at(-1);
       rows.push({...last,...sum(group),seconds:group.reduce((n,t)=>n+t.seconds,0),agent:s.agent,
                  project:projectLabel(s),
-                 projectKey:s.projectKey,parent:s.parent,canSwitch:s.canSwitch,currentModel:s.currentModel,
+                 projectKey:s.projectKey,parent:s.parent,archived:s.archived,canSwitch:s.canSwitch,currentModel:s.currentModel,
                  count:group.length,models:[...new Set(group.flatMap(t=>t.parts.map(p=>p.model)))],group});
     }
   }
@@ -210,8 +218,13 @@ function table() {
   const key=sorting||(byModel?"total":"updated");
   const source=byModel?groupModels():rows;
   const query=$("search").value.trim().toLowerCase();
-  const shown=source.filter(r=>(view!=="active"||r.status==="running")&&
+  const matched=source.filter(r=>(view!=="active"||r.status==="running")&&
       ((r.project||"")+" "+r.name+" "+(r.models?.join(" ")||r.model)).toLowerCase().includes(query));
+  const isTree=view==="recent"||view==="active";
+  const mains=matched.filter(r=>!r.agent);
+  const shown=isTree&&$("mainOnly").checked?mains:matched;
+  $("nameStrip").hidden=!isTree;
+  $("threadCounts").textContent=mains.length+" 个主对话 · "+(matched.length-mains.length)+" 个子任务";
   shown.sort((a,b)=>{
     const left=order(a,key),right=order(b,key);
     return direction*(typeof left==="string"?left.localeCompare(right,"zh-CN"):left-right);
@@ -241,7 +254,7 @@ function table() {
 function showEmpty(count,query) {
   $("empty").hidden=Boolean(count);
   if (!count) {
-    const filtered=query||model||tier!=="all";
+    const filtered=query||model||tier!=="all"||((view==="recent"||view==="active")&&$("mainOnly").checked);
     const msg=filtered?"没有符合筛选条件的记录":view==="active"?"当前没有进行中的会话":"这一天没有可用的本机记录";
     const act=filtered?"清除筛选":view==="active"?"查看最近会话":dateChoice?"回到今天":"";
     $("empty").innerHTML=msg+(act?'<button id="reset">'+act+'</button>':"");
@@ -260,6 +273,7 @@ function showRounds(key="") {
   if (!$("rounds").open) $("rounds").showModal();
 }
 function render() {
+  reflectNameMask();
   $("mask").setAttribute("aria-pressed",String(mask));
   $("mask").title=mask?"显示会话名称":"隐藏会话名称";
   $("mask").setAttribute("aria-label",$("mask").title);
@@ -343,7 +357,14 @@ $("prev").onclick=()=>shift(-1);
 $("next").onclick=()=>shift(1);
 $("refresh").onclick=()=>load(true);
 $("mask").onclick=()=>{
+  if(applying)return;
+  if(recPanel.open&&$("recommendQuery").value.trim()){
+    retainChoices(recRows,choicesShown,ignored);
+    $("recommendNotice").textContent="已清空搜索，仅保留此前勾选的对话。";
+  }
   mask=!mask;localStorage.setItem("mask",mask?"yes":"no");
+  $("recommendQuery").value="";
+  $("nameQuery").value="";
   $("roundList").replaceChildren();$("roundTitle").textContent="";
   $("switchName").textContent="";
   $("search").value="";$("search").closest("label").classList.remove("has-text");
@@ -376,6 +397,7 @@ for(const b of document.querySelectorAll(".info")) b.onclick=()=>$("help").showM
 for(const b of document.querySelectorAll(".close")) b.onclick=()=>b.closest("dialog").close();
 for(const dialog of document.querySelectorAll("dialog")) dialog.onclick=e=>{if(e.target===dialog)dialog.close();};
 $("table").onclick=e=>{
+  if(e.target.closest("[data-name-action]"))return;
   const inspect=e.target.closest("[data-inspect]");
   if(inspect){showRounds(inspect.dataset.inspect);return;}
   const project=e.target.closest("[data-project-id]");
@@ -414,8 +436,8 @@ $("table").onkeydown=e=>{
 };
 $("empty").onclick=e=>{
   if(e.target.id!=="reset")return;
-  if(tier!=="all"||model||$("search").value){
-    tier="all";model="";resetChoice();selectView(view);render();
+  if(tier!=="all"||model||$("search").value||$("mainOnly").checked){
+    $("mainOnly").checked=false;tier="all";model="";resetChoice();selectView(view);render();
   } else if(view==="active")selectView("recent");else goDay(localDate());
 };
 window.addEventListener("resize",()=>{if(data)chart();});

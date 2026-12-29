@@ -284,9 +284,9 @@ class Monitor:
         sessions = []
         for sid, rows in selected.items():
             log = by_id[sid]
-            alias = ("子任务 " if log.agent else "会话 ") + sid[-6:].upper()
+            alias = ("子任务 " if log.agent else "未命名对话 · ") + sid[-4:].upper()
             meta = labels[sid]
-            agent = log.agent or bool(meta["parent"])
+            agent = log.agent or bool(meta["parent"]) or log.model == "codex-auto-review"
             key = sid[-12:]
             archived = "archived_sessions" in log.path.parts
             can_switch = (not agent and bool(re.fullmatch("[a-f0-9-]{36}", sid))

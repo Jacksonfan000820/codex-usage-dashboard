@@ -84,6 +84,15 @@ test("one click uses eligible changes only and snapshots both settings",()=>{
   assert.equal(unchangedTarget(plan[0],{models,sessions:[]}),false);
 });
 
+test("clearing the search for privacy never expands the batch",()=>{
+  const rows=["chosen","explicitly-off","hidden"].map(key=>({key}));
+  const excluded=new Set(["explicitly-off"]);
+  context.retainChoices(rows,rows.slice(0,2),excluded);
+  assert.deepEqual(rows.filter(r=>!excluded.has(r.key)),[rows[0]]);
+  context.retainChoices(rows,[],excluded);
+  assert.equal(excluded.size,3);
+});
+
 test("queue runs serially and verifies each response without retries",async()=>{
   const plan=["ok","busy","drift","offline","stale","last"].map(ticket=>({ticket,advice:{model:sol,effort:"high"}}));
   const calls=[],results=[];

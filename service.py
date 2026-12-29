@@ -7,14 +7,16 @@ from datetime import date
 import forecast
 import insights
 import model_switch
+from naming import Names
 import reminders
 from usage import Monitor, Rollout
 
 
 class Board:
-    def __init__(self, home, state, *, allow_switch=False):
+    def __init__(self, home, state, *, allow_switch=False, allow_rename=False):
         self.monitor = Monitor(home)
         self.allow_switch = allow_switch
+        self.names = Names(self.monitor.home, state, allow_rename=allow_rename)
         self.lock = threading.Lock()
         self.alerts = reminders.Reminders(state)
         self.tickets = {}
@@ -78,6 +80,7 @@ class Board:
                 self.record(latest)
             if preview:
                 return result
+            self.names.decorate(result["sessions"])
             window = latest["minutes"] if latest else None
             if window != self.validation_window:
                 self.validation = None
@@ -97,7 +100,8 @@ class Board:
             result.update(forecast=projections, validation=self.validation)
             result.update(quota=latest, accountStatus=self.account_status, alerts=self.alerts.snapshot(),
                           checkedAt=self.checked_at,
-                          saving=self.saving, models=model_switch.MODELS, switchEnabled=self.allow_switch)
+                          saving=self.saving, models=model_switch.MODELS, switchEnabled=self.allow_switch,
+                          renameEnabled=self.names.allow_rename)
             self.tickets = {k:v for k,v in self.tickets.items() if v[0]>now}
             for s in result["sessions"]:
                 if not self.allow_switch:

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import ntpath
+import os
 import re
 import sqlite3
 from collections import Counter
@@ -32,6 +33,16 @@ def _key(kind, value):
     return kind + "-" + hashlib.blake2s(str(value).encode(), digest_size=8).hexdigest()
 
 
+def _physical(path):
+    # The desktop app can store a junction while the CLI stores its destination.
+    if os.name == "nt" and re.match(r"^[A-Za-z]:\\", path):
+        try:
+            return _path(os.path.realpath(path))
+        except (ValueError, OSError):
+            pass
+    return path
+
+
 def _query(con, sql, ids):
     for start in range(0, len(ids), 400):
         batch = ids[start:start + 400]
@@ -47,11 +58,11 @@ def _load(con, ids, labels):
     if "thread_spawn_edges" in tables:
         sql = "SELECT child_thread_id, parent_thread_id FROM thread_spawn_edges WHERE child_thread_id"
         parents = dict(_query(con, sql, ids))
-    fields = ",".join(k if k in columns else "NULL" for k in ("name", "model", "project_id", "cwd"))
+    fields = ",".join(k if k in columns else "NULL" for k in ("name", "model", "project_id", "cwd", "agent_role"))
     sql = f"SELECT id, {fields} FROM threads WHERE id"
     lookup = list(dict.fromkeys([*ids, *parents.values()]))
-    threads = {sid: (_short(name), model, pid, _path(cwd))
-               for sid, name, model, pid, cwd in _query(con, sql, lookup)}
+    threads = {sid: (_short(name), model, pid, _path(cwd), role)
+               for sid, name, model, pid, cwd, role in _query(con, sql, lookup)}
     projects = {}
     if "projects" in tables:
         projects = {pid: _short(name) for pid, name in con.execute("SELECT id, name FROM projects")}
@@ -63,7 +74,11 @@ def _load(con, ids, labels):
                 roots.append((base.casefold() + "\\", pid, ntpath.basename(base)))
     roots.sort(key=lambda row: -len(row[0]))
 
+    physical_roots = None
+    physical_dirs = {}
+
     def registered(pid, cwd):
+        nonlocal physical_roots
         if projects.get(pid):
             return projects[pid], _key("p", pid)
         current = cwd.casefold() + "\\"
@@ -72,16 +87,31 @@ def _load(con, ids, labels):
                 title = projects.get(root_id) or _short(leaf)
                 if title:
                     return title, _key("p", root_id)
+        if not roots or not cwd:
+            return None
+        if physical_roots is None:
+            physical_roots = [(_physical(prefix).casefold() + "\\", root_id)
+                              for prefix, root_id, _ in roots]
+        if cwd not in physical_dirs:
+            physical_dirs[cwd] = _physical(cwd).casefold() + "\\"
+        targets = {root_id for prefix, root_id in physical_roots if physical_dirs[cwd].startswith(prefix)}
+        if len(targets) == 1:
+            target = targets.pop()
+            if projects.get(target):
+                return projects[target], _key("p", target)
 
-    empty = ("", "", None, "")
+    roles = {"quality_reviewer": "质量复核", "test_verifier": "测试验证", "explorer": "调研",
+             "code_mapper": "代码分析", "implementation_worker": "实现", "release_readiness": "发布检查",
+             "requirements_analyst": "需求分析", "worker": "执行"}
+    empty = ("", "", None, "", None)
     for sid, row in labels.items():
-        name, model, pid, cwd = threads.get(sid, empty)
+        name, model, pid, cwd, role = threads.get(sid, empty)
         parent = parents.get(sid) or ""
-        pname, _, ppid, pcwd = threads.get(parent, empty)
-        if not name:
-            suffix = "自动审查" if model == "codex-auto-review" else "子任务"
-            if parent or model == "codex-auto-review":
-                name = (pname[:72] + " · " if pname else "") + suffix + " " + sid[-4:].upper()
+        pname, _, ppid, pcwd, _ = threads.get(parent, empty)
+        if parent or model == "codex-auto-review":
+            suffix = "自动审查" if model == "codex-auto-review" else roles.get(role, "子任务")
+            detail = name if name and model != "codex-auto-review" else suffix + " " + sid[-4:].upper()
+            name = ((pname[:72] or "未命名主对话") + " · " if parent else "") + detail
         row.update(name=name, parent=parent[-12:])
         project = registered(pid, cwd) or registered(ppid, pcwd)
         if project:
@@ -122,7 +152,7 @@ def describe(home: Path, ids: list[str]) -> dict[str, dict]:
     return labels
 
 
-def main_index(home: Path) -> list[dict] | None:
+def main_index(home: Path, *, targets=None, registered=None) -> list[dict] | None:
     """Index metadata only. None means unavailable, distinct from no eligible threads."""
     try:
         with _index(home) as con:
@@ -150,6 +180,11 @@ def main_index(home: Path) -> list[dict] | None:
             ids = [r[0] for r in rows]
             labels = _labels(ids)
             _load(con, ids, labels)
+            if registered is not None and con.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='projects'").fetchone():
+                for pid, name in con.execute("SELECT id, name FROM projects"):
+                    if pid and _short(name):
+                        registered[_key("p", pid)] = (pid, _short(name))
     except (OSError, sqlite3.Error):
         return None
 
@@ -159,6 +194,8 @@ def main_index(home: Path) -> list[dict] | None:
         meta = labels[sid]
         if meta["parent"] or counts[sid[-12:]] != 1:
             continue
+        if targets is not None:
+            targets[sid[-12:]] = sid
         model, effort = _short(model), _short(effort)
         result.append(dict(key=sid[-12:], name=meta["name"], project=meta["project"],
                            projectKey=meta["projectKey"],

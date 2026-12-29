@@ -56,9 +56,10 @@ function treeTable(shown, cols, key, direction, active, total, query) {
     let name, action="";
     if (level==="project") {
       name=chev+folder+'<span class="title" title="'+esc(r.name)+'">'+live+esc(r.name)+'</span>'+
-        '<span class="tree-size">'+r.group.length+' 个会话</span>';
+        '<span class="tree-size">'+r.group.length+' 个会话</span>'+
+        projectEdit(r.group[0].projectKey);
     } else if (level==="session") {
-      name=chev+'<div class="tree-text">'+value(r,"name",total)+'</div>';
+      name=chev+'<div class="tree-text">'+value(r,"name",total)+threadControls(r)+'</div>';
       if (!r.agent && r.canSwitch) {
         action='<button class="tree-switch" data-switch="'+esc(r.session)+'" title="切换模型" aria-label="切换模型">'+
           '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h14l-3-3M17 14H3l3 3"/></svg><span>切换</span></button>';

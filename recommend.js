@@ -7,7 +7,7 @@ function modelAdvice(name,project,mode,available){
   const pick=(model,effort,reason)=>available.includes(model)?{model,effort,reason}:
     {reason:"建议模型不在当前列表中，暂时保留原设置。"};
   const title=(name||"").trim();
-  if(!title||/^(?:会话 [a-f0-9]+|新对话|新建对话|未命名|new (?:chat|thread)|untitled)$/i.test(title))
+  if(!title||/^(?:会话 [a-f0-9]+|新对话|新建对话|未命名(?:对话.*)?|new (?:chat|thread)|untitled)$/i.test(title))
     return {reason:"缺少明确的对话名称，暂时保留原设置。"};
   if(/删除|清理|清空|格式化磁盘|全盘|覆盖|迁移|生产环境|上线|回滚|发布|权限|安全审计|支付|财务|医疗|合同|deploy|delete|migration|production|security/i.test(title+" "+project))
     return pick(astra,quality?"xhigh":"high","涉及重要操作或数据，优先核对影响范围。");
@@ -101,8 +101,12 @@ function batchSummary(){
 function clearBatch(){
   choicesShown=[];ignored.clear();outcomes.clear();stopRequested=false;
 }
+function retainChoices(rows,shown,excluded){
+  const visible=new Set(shown.map(r=>r.key));
+  for(const row of rows)if(!visible.has(row.key))excluded.add(row.key);
+}
 function toggleBatchControls(busy){
-  for(const el of recPanel.querySelectorAll("#recommendMode,#recommendQuery,#recommendScopes button,.recAction button,[data-batch]"))el.disabled=busy;
+  for(const el of recPanel.querySelectorAll("#recommendMode,#recommendQuery,#recommendScopes button,.recAction button,[data-batch],[data-name-action],[data-mask-names],[data-manage-names]"))el.disabled=busy;
 }
 $("batchAll").onchange=()=>{
   if(applying)return;
@@ -192,7 +196,7 @@ function renderRecommendations(){
     const checkbox=selectable.has(r.key)?'<input type="checkbox" data-batch="'+esc(r.key)+'" aria-label="切换 '+name+'" '+(!ignored.has(r.key)?"checked":"")+'>':"";
     const target=!a.model?"保留原设置":same&&r.effort===a.effort?"维持当前设置":choice(a.model,a.effort);
     return '<article class="recRow"><div class="recIdentity">'+checkbox+'<div><b class="recName" title="'+name+'">'+name+'</b>'+
-      '<small class="recName" title="'+project+'">'+project+'</small></div></div>'+
+      '<small class="recName" title="'+project+'">'+project+'</small>'+threadControls(r)+'</div></div>'+
       '<div><div class="recPair"><span>'+choice(r.currentModel,r.effort)+'</span><span aria-hidden="true">→</span>'+
       '<b class="'+(a.model?"suggested":"")+'">'+target+'</b></div><small>'+esc(result?.text||a.reason)+'</small></div>'+
       '<div class="recAction">'+action+'</div></article>';
@@ -202,6 +206,7 @@ function renderRecommendations(){
 
 $("recommend").onclick=async()=>{
   if(applying)return;
+  $("recommendNotice").textContent="";
   clearBatch();
   $("batchBar").hidden=true;
   recScope="all";recIndex=undefined;

@@ -12,6 +12,7 @@ from urllib.parse import parse_qs, urlsplit
 import webbrowser
 
 import projects
+from naming import RenameDisabled, Unavailable
 from service import Board
 
 HOST, PORT = "127.0.0.1", 17644
@@ -19,7 +20,7 @@ BASE = Path(__file__).resolve().parent
 FILES = {"/": ("index.html", "text/html"), "/ui.css": ("ui.css", "text/css"),
          "/ui.js": ("ui.js", "text/javascript")}
 HEALTH = b"codex-local-usage-v1"
-for module in ("tree", "insights", "analysis", "health", "recommend"):
+for module in ("tree", "insights", "analysis", "health", "recommend", "names"):
     for ext, mime in (("css", "text/css"), ("js", "text/javascript")):
         name = f"{module}.{ext}"
         FILES["/" + name] = (name, mime)
@@ -53,17 +54,26 @@ class Handler(BaseHTTPRequestHandler):
         if route.path in FILES:
             name, mime = FILES[route.path]
             return self.send(200, (BASE / name).read_bytes(), mime)
-        if route.path not in ("/api/usage", "/api/session-index"):
+        if route.path not in ("/api/usage", "/api/session-index", "/api/names"):
             return self.send(404)
         if (self.headers.get("X-Codex-Dashboard") != "1" or
                 self.headers.get("Sec-Fetch-Site") not in (None, "same-origin")):
             return self.send(403)
+        if route.path == "/api/names":
+            if route.query:
+                return self.send(400)
+            try:
+                catalog = self.server.board.names.catalog()
+            except Unavailable:
+                return self.send(503)
+            return self.send(200, json.dumps(catalog, ensure_ascii=False).encode(), "application/json")
         if route.path == "/api/session-index":
             if route.query:
                 return self.send(400)
             rows = projects.main_index(self.server.board.monitor.home)
             if rows is None:
                 return self.send(503)
+            self.server.board.names.decorate(rows)
             return self.send(200, json.dumps(rows, ensure_ascii=False).encode(), "application/json")
         try:
             query = parse_qs(route.query)
@@ -102,8 +112,13 @@ class Handler(BaseHTTPRequestHandler):
                 if not self.server.board.allow_switch:
                     return self.send(403)
                 result = self.server.board.change(body)
+            elif self.path in ("/api/open-thread", "/api/prepare-name", "/api/suggest-name",
+                              "/api/preview-names", "/api/rename"):
+                result = self.server.board.names.perform(self.path[5:], body)
             else:
                 return self.send(404)
+        except RenameDisabled:
+            return self.send(403)
         except (ValueError, TypeError):
             return self.send(400)
         except OSError:
@@ -116,9 +131,10 @@ class LocalServer(ThreadingHTTPServer):
     allow_reuse_address = False
 
 
-def create_server(home, port=PORT, state=None, *, allow_switch=False):
+def create_server(home, port=PORT, state=None, *, allow_switch=False, allow_rename=False):
     server = LocalServer((HOST, port), Handler)
-    server.board = Board(home, state or BASE / "local" / "alerts.json", allow_switch=allow_switch)
+    server.board = Board(home, state or BASE / "local" / "alerts.json",
+                         allow_switch=allow_switch, allow_rename=allow_rename)
     return server
 
 
@@ -137,12 +153,13 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--official", action="store_true", help="Use signed-in Codex to read limits every 10 minutes")
     parser.add_argument("--allow-switch", action="store_true", help="Allow confirmed changes to Codex thread settings")
+    parser.add_argument("--allow-rename", action="store_true", help="Allow confirmed Codex project and thread renames")
     parser.add_argument("--open", action="store_true", help="Open the page in your default browser")
     args = parser.parse_args()
     home = Path(os.environ.get("CODEX_HOME") or (Path.home() / ".codex"))
     url = f"http://{HOST}:{PORT}/"
     try:
-        server = create_server(home, allow_switch=args.allow_switch)
+        server = create_server(home, allow_switch=args.allow_switch, allow_rename=args.allow_rename)
     except OSError:
         if not running():
             raise
@@ -150,7 +167,8 @@ def main():
     if sys.stdout:
         print("Codex dashboard  " + url, flush=True)
         if server:
-            print(f"Account polling: {args.official}  Model changes: {args.allow_switch}  Ctrl+C to stop", flush=True)
+            print(f"Account polling: {args.official}  Model changes: {args.allow_switch}  "
+                  f"Renames: {args.allow_rename}  Ctrl+C to stop", flush=True)
         else:
             print("Already running. Existing permissions are unchanged. Stop the first process to change them.", flush=True)
     if args.open:
