@@ -12,7 +12,7 @@ from urllib.parse import parse_qs, urlsplit
 import webbrowser
 
 import projects
-from naming import RenameDisabled, Unavailable
+from naming import ArchiveDisabled, RenameDisabled, Unavailable
 from service import Board
 
 HOST, PORT = "127.0.0.1", 17644
@@ -113,11 +113,11 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(403)
                 result = self.server.board.change(body)
             elif self.path in ("/api/open-thread", "/api/prepare-name", "/api/suggest-name",
-                              "/api/preview-names", "/api/rename"):
+                              "/api/preview-names", "/api/rename", "/api/prepare-archive", "/api/archive"):
                 result = self.server.board.names.perform(self.path[5:], body)
             else:
                 return self.send(404)
-        except RenameDisabled:
+        except (RenameDisabled, ArchiveDisabled):
             return self.send(403)
         except (ValueError, TypeError):
             return self.send(400)
@@ -128,13 +128,13 @@ class Handler(BaseHTTPRequestHandler):
 
 class LocalServer(ThreadingHTTPServer):
     # On Windows SO_REUSEADDR can allow two simultaneous listeners.
-    allow_reuse_address = False
+    allow_reuse_address = os.name != "nt"
 
 
-def create_server(home, port=PORT, state=None, *, allow_switch=False, allow_rename=False):
+def create_server(home, port=PORT, state=None, *, allow_switch=False, allow_rename=False, allow_archive=False):
     server = LocalServer((HOST, port), Handler)
     server.board = Board(home, state or BASE / "local" / "alerts.json",
-                         allow_switch=allow_switch, allow_rename=allow_rename)
+                         allow_switch=allow_switch, allow_rename=allow_rename, allow_archive=allow_archive)
     return server
 
 
@@ -154,12 +154,14 @@ def main():
     parser.add_argument("--official", action="store_true", help="Use signed-in Codex to read limits every 10 minutes")
     parser.add_argument("--allow-switch", action="store_true", help="Allow confirmed changes to Codex thread settings")
     parser.add_argument("--allow-rename", action="store_true", help="Allow confirmed Codex project and thread renames")
+    parser.add_argument("--allow-archive", action="store_true", help="Allow confirmed Codex thread archive and restore")
     parser.add_argument("--open", action="store_true", help="Open the page in your default browser")
     args = parser.parse_args()
     home = Path(os.environ.get("CODEX_HOME") or (Path.home() / ".codex"))
     url = f"http://{HOST}:{PORT}/"
     try:
-        server = create_server(home, allow_switch=args.allow_switch, allow_rename=args.allow_rename)
+        server = create_server(home, allow_switch=args.allow_switch, allow_rename=args.allow_rename,
+                               allow_archive=args.allow_archive)
     except OSError:
         if not running():
             raise
@@ -168,7 +170,7 @@ def main():
         print("Codex dashboard  " + url, flush=True)
         if server:
             print(f"Account polling: {args.official}  Model changes: {args.allow_switch}  "
-                  f"Renames: {args.allow_rename}  Ctrl+C to stop", flush=True)
+                  f"Renames: {args.allow_rename}  Archive: {args.allow_archive}  Ctrl+C to stop", flush=True)
         else:
             print("Already running. Existing permissions are unchanged. Stop the first process to change them.", flush=True)
     if args.open:

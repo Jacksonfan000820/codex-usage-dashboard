@@ -144,7 +144,7 @@
       <span id="threadCounts"></span>
       <label id="mainFilter"><input type="checkbox" id="mainOnly">只看主对话</label>
       <button class="nameLink" data-mask-names>显示名称</button>
-      <button class="nameLink" data-manage-names>名称管理</button>
+      <button class="nameLink" data-manage-names>对话管理</button>
     </div>
     <div id="table"></div>
     <div id="empty" class="empty">正在汇总本机用量…</div>
@@ -163,7 +163,7 @@
       <dt>项目与模型</dt><dd>展开项目和对话可查看各轮。点已结束的主对话右侧双箭头可设置下一轮模型，历史用量保留原模型。子任务单列，项目总量包含子任务。切换模式或模型会筛选上方用量和下方列表。项目分析还会应用搜索条件，账户额度与本机排名不受筛选影响。</dd>
       <dt>预测与排名</dt><dd>额度预测始终使用当前账号样本，与所选历史日期无关。排名按所选日向前统计，仅使用本机有用量的日期。可切换近 7 天、30 天、90 天或全部历史。</dd>
       <dt>隐私与提醒</dt><dd>默认隐藏项目和对话名，点眼睛可显示。名称仍会传给本机页面。关掉网页后，提醒会持续到看板进程退出。点「下次重置」可调整提醒。</dd>
-      <dt>可选权限</dt><dd>默认不查账号，也不能修改 Codex。用 --official 启动可每 10 分钟查询一次额度。--allow-switch 允许切换模型，--allow-rename 允许逐条确认后同步项目名和对话名。要关闭权限，请在原终端按 Ctrl+C 停止服务，再去掉相应参数启动。</dd>
+      <dt>可选权限</dt><dd>默认不查账号，也不能修改 Codex。--official 允许查询额度，--allow-switch 允许切换模型，--allow-rename 允许同步名称，--allow-archive 允许归档和恢复对话。去掉对应的启动参数并重启可关闭权限。</dd>
     </dl>
   </section>
 </dialog>
@@ -231,7 +231,7 @@
   <div class="nameStrip recNames">
     <span id="recPrivacy"></span>
     <button class="nameLink" data-mask-names>显示名称</button>
-    <button class="nameLink" data-manage-names>名称管理</button>
+    <button class="nameLink" data-manage-names>对话管理</button>
   </div>
   <p class="recNote" id="recNote">根据本机对话名和项目名给出建议。</p>
   <div class="recFilters">
@@ -257,22 +257,29 @@
 </section></dialog>
 <dialog id="namePanel" aria-labelledby="nameHeading"><section>
   <div class="section-head">
-    <h2 id="nameHeading">名称管理</h2>
+    <h2 id="nameHeading">对话管理</h2>
     <button class="icon close" aria-label="关闭"><svg><use href="#i-close"/></svg></button>
   </div>
   <div class="nameTools" id="shelfTools">
     <div class="pills" id="nameTabs">
-      <button data-shelf="projects">项目</button>
-      <button data-shelf="missing">未命名</button>
       <button data-shelf="all">主对话</button>
+      <button data-shelf="archived">已归档</button>
+      <button data-shelf="missing">未命名</button>
+      <button data-shelf="projects">项目</button>
       <button data-shelf="folders">目录分组</button>
     </div>
+    <select id="nameProject" aria-label="按项目筛选" hidden><option value="">所有项目</option></select>
     <input type="search" id="nameQuery" aria-label="搜索名称" placeholder="搜索项目或对话" autocomplete="off">
   </div>
   <p id="nameExplanation"></p>
   <button class="nameLink" id="revealCatalog" hidden>显示名称并继续</button>
   <button class="nameLink" id="previewNames" hidden>预览起名建议</button>
   <div id="nameList"></div>
+  <div id="archiveActions" class="archiveActions" hidden>
+    <span id="archiveCount" role="status">已选 0 条</span>
+    <button type="button" id="archiveCancel" class="nameLink" hidden>取消确认</button>
+    <button type="button" id="archiveApply" disabled>归档所选</button>
+  </div>
   <p id="nameFeedback" role="status"></p>
 </section></dialog>
 <dialog id="nameEditor" aria-labelledby="renameHeading"><section>

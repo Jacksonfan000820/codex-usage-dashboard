@@ -1,8 +1,10 @@
 "use strict";
 
 const shelf=$("namePanel"), editor=$("nameEditor");
-let catalog=null, shelfTab="projects", editing=null, savingName=false, shelfSeq=0;
+let catalog=null, shelfTab="all", editing=null, savingName=false, shelfSeq=0;
 let previewKeys=[], proposals=new Map();
+const archiveLimit=20, archiveSelection=new Set(), archiveErrors=new Map();
+let archivePlan=null, archiveBusy=false, archiveStop=false;
 let startShelf=new URLSearchParams(location.search).get("names");
 
 function reflectNameMask(){
@@ -16,7 +18,7 @@ function reflectNameMask(){
     if(shelf.open&&!$("revealCatalog").hidden)return;
     if(shelf.open)shelf.close();
   }
-  if(startShelf==="missing"||startShelf==="projects"){
+  if(["all","archived","missing","projects","folders"].includes(startShelf)){
     const dest=startShelf;startShelf="";
     openShelf(dest);
   }
@@ -55,11 +57,44 @@ async function openThread(button,key){
   }catch{tellNames("未能打开对话，请检查本机服务。");}
   finally{button.disabled=false;}
 }
+function showArchiveActions(){
+  const count=archiveSelection.size, verb=shelfTab==="archived"?"恢复":"归档";
+  $("archiveCount").textContent="已选 "+count+" / "+archiveLimit+" 条";
+  $("archiveApply").disabled=archiveBusy||!count;
+  $("archiveApply").textContent=archivePlan?"确认"+verb+" "+count+" 条":verb+"所选";
+  $("archiveCancel").hidden=!archivePlan;
+  $("archiveCancel").textContent=archiveBusy?"停止后续":"取消确认";
+  $("archiveCancel").disabled=archiveStop;
+  for(const input of $("nameList").querySelectorAll("[data-archive-key]")){
+    input.checked=archiveSelection.has(input.dataset.archiveKey);
+    input.disabled=archiveBusy||(!input.checked&&count>=archiveLimit);
+  }
+  for(const button of $("nameTabs").children)button.disabled=archiveBusy;
+  $("nameProject").disabled=archiveBusy;
+  $("nameQuery").disabled=archiveBusy;
+}
+function clearArchiveSelection(){
+  archiveSelection.clear();
+  archivePlan=null;
+  archiveStop=false;
+}
+function updateProjectFilter(rows, isGroup){
+  const select=$("nameProject"), previous=select.value;
+  const projects=new Map(rows.map(row=>[row.projectKey,row.project]));
+  select.hidden=isGroup;
+  if(isGroup)return "";
+  const options=[...projects].sort((a,b)=>a[1].localeCompare(b[1],"zh-CN"));
+  select.replaceChildren(new Option("所有项目",""),
+    ...options.map(([key,name])=>new Option(name,key)));
+  if(projects.has(previous))select.value=previous;
+  return select.value;
+}
 function showCatalog(){
   if(!catalog||mask||!shelf.open)return;
   const all=catalog.threads, groups=catalog.projects;
-  const items={projects:groups.filter(g=>!g.local),folders:groups.filter(g=>g.local),missing:all.filter(t=>!t.name),all};
-  const titles={projects:"项目",folders:"目录分组",missing:"未命名",all:"主对话"};
+  const items={projects:groups.filter(g=>!g.local),folders:groups.filter(g=>g.local),
+    missing:all.filter(t=>!t.name),all,archived:catalog.archivedThreads||[]};
+  const titles={projects:"项目",folders:"目录分组",missing:"未命名",all:"主对话",archived:"已归档"};
   for(const button of $("nameTabs").children){
     const k=button.dataset.shelf;
     button.textContent=titles[k]+" "+items[k].length;
@@ -70,11 +105,22 @@ function showCatalog(){
     projects:writable?"确认后更改 Codex 侧栏项目名，保留目录和所有对话。":"可根据已有对话名预览项目名称建议。",
     folders:"未登记为 Codex 项目的工作目录。别名只在看板显示，不改文件夹名称。",
     missing:"仅点预览或「建议名称」时，在本机从对应的首条消息提取关键词。预览不会改名。",
-    all:"仅列出未归档的主对话。点「打开」可在 Codex 中查看。"
-  }[shelfTab]+(shelfTab==="folders"||writable?"":" 当前仅可预览。要同步到 Codex，请停止服务并加 --allow-rename 重启。");
+    all:"点「打开」回到 Codex，或勾选已完成的对话归档。",
+    archived:"选择要恢复的对话，恢复后会回到主对话列表。"
+  }[shelfTab]+(!catalog.archiveEnabled&&["all","archived"].includes(shelfTab)?
+    " 当前为只读。要管理归档，请用 --allow-archive 重启服务。":"");
   const q=$("nameQuery").value.trim().toLowerCase();
   const isGroup=shelfTab==="projects"||shelfTab==="folders";
-  const matched=items[shelfTab].filter(r=>(isGroup?r.name:label(r)+" "+r.project+" "+r.currentModel+" "+(proposals.get(r.key)||"")).toLowerCase().includes(q));
+  const project=updateProjectFilter(items[shelfTab],isGroup);
+  const matched=items[shelfTab].filter(r=>(!project||r.projectKey===project)&&
+    (isGroup?r.name:label(r)+" "+r.project+" "+r.currentModel+" "+(proposals.get(r.key)||"")).toLowerCase().includes(q));
+  const running=new Set((data?.sessions||[]).filter(s=>s.turns.at(-1)?.status==="running").map(s=>s.key));
+  const manage=!!catalog.archiveEnabled&&["all","archived"].includes(shelfTab);
+  const eligible=new Set(manage?matched.filter(r=>!running.has(r.key)).map(r=>r.key):[]);
+  for(const key of archiveSelection){
+    if(!eligible.has(key)){archiveSelection.delete(key);archivePlan=null;}
+  }
+  $("archiveActions").hidden=!manage||!matched.length;
   previewKeys=shelfTab==="missing"?matched.filter(r=>!proposals.has(r.key)).slice(0,64).map(r=>r.key):[];
   $("previewNames").hidden=!previewKeys.length;
   $("previewNames").textContent="预览 "+previewKeys.length+" 条起名建议";
@@ -86,11 +132,16 @@ function showCatalog(){
       proposed?"建议用「"+proposed+"」":label(r);
     const subtitle=isGroup?r.count+" 个主对话"+(r.local?" · 仅看板":" · Codex 项目"):
       r.project+(r.updated?" · "+dateTime(r.updated):"")+(r.currentModel?" · "+modelName(r.currentModel):"");
-    const buttons=isGroup?projectEdit(r.key,writable):
+    const buttons=isGroup?projectEdit(r.key,writable):shelfTab==="archived"?"":
       linkButton("open",r.key,"打开 ↗","在 Codex 打开对话")+
       (!writable&&r.name?"":linkButton("thread",r.key,r.name?"改名":proposed?"查看建议":"起名"));
-    return '<div class="nameRow"><div><b>'+esc(title)+'</b><small>'+esc(subtitle)+'</small></div>'+buttons+'</div>';
+    const input=eligible.has(r.key)?'<input type="checkbox" data-archive-key="'+esc(r.key)+
+      '" aria-label="'+esc("选择 "+title)+'">':"";
+    const status=manage&&(archiveErrors.get(r.key)||(running.has(r.key)?"进行中，暂不可归档":""));
+    return '<div class="nameRow">'+input+'<div><b>'+esc(title)+'</b><small>'+esc(subtitle)+'</small>'+
+      (status?'<small>'+esc(status)+'</small>':'')+'</div>'+buttons+'</div>';
   }).join("")||'<p class="recEmpty">'+(q?"没有符合条件的记录":shelfTab==="missing"?"主对话都已有名称。":"暂时没有记录")+'</p>';
+  showArchiveActions();
 }
 async function fetchNames(){
   const sequence=++shelfSeq;
@@ -107,10 +158,14 @@ async function fetchNames(){
     showCatalog();
   }
 }
-async function openShelf(tab="projects"){
-  if(applying)return;
+async function openShelf(tab="all"){
+  if(applying||archiveBusy)return;
   catalog=null;shelfTab=tab;
+  clearArchiveSelection();
+  archiveErrors.clear();
   $("nameQuery").value="";
+  $("nameProject").value="";
+  $("archiveActions").hidden=true;
   $("nameExplanation").textContent=mask?"名称已隐藏。确认显示后，才能查看项目和对话名称。":"正在读取本机名称…";
   $("revealCatalog").hidden=!mask;
   $("shelfTools").hidden=mask;
@@ -123,6 +178,66 @@ async function openShelf(tab="projects"){
   try{await fetchNames();}
   catch{$("nameExplanation").textContent="读取失败，请稍后重试。";}
 }
+
+$("nameList").onchange=e=>{
+  const input=e.target.closest("[data-archive-key]");
+  if(!input||archiveBusy)return;
+  archivePlan=null;
+  if(input.checked&&archiveSelection.size<archiveLimit)archiveSelection.add(input.dataset.archiveKey);
+  else archiveSelection.delete(input.dataset.archiveKey);
+  $("nameFeedback").textContent="";
+  showArchiveActions();
+};
+$("archiveCancel").onclick=()=>{
+  if(archiveBusy)archiveStop=true;
+  else{archivePlan=null;$("nameFeedback").textContent="";}
+  showArchiveActions();
+};
+$("archiveApply").onclick=async()=>{
+  if(!catalog?.archiveEnabled||mask||archiveBusy||!archiveSelection.size)return;
+  const verb=shelfTab==="archived"?"恢复":"归档", archived=verb==="归档";
+  const keys=[...archiveSelection];
+  archiveBusy=true;
+  showArchiveActions();
+  if(!archivePlan){
+    try{
+      const result=await post("prepare-archive",{keys,archived});
+      if(!result.ok){$("nameFeedback").textContent=result.error;return;}
+      archivePlan=result.tickets;
+      $("nameFeedback").textContent="请核对勾选项，再点「确认"+verb+"」。";
+    }catch{$("nameFeedback").textContent="未能核对所选对话，请刷新后重试。";}
+    finally{archiveBusy=false;showArchiveActions();}
+    return;
+  }
+  let done=0, checked=0;
+  archiveErrors.clear();
+  try{
+    for(const key of keys){
+      if(archiveStop)break;
+      $("nameFeedback").textContent="正在"+verb+" "+(checked+1)+" / "+keys.length+" 条…";
+      checked++;
+      try{
+        const result=await post("archive",{ticket:archivePlan[key],confirm:true});
+        if(result.ok&&result.archived===archived)done++;
+        else archiveErrors.set(key,result.error||"未能回读确认，请刷新核对。");
+      }catch{
+        archiveErrors.set(key,"未能确认结果，已停止后续操作。");
+        break;
+      }
+    }
+    const summary="已"+verb+" "+done+" 条 · 未确认 "+(checked-done)+" 条 · 未执行 "+(keys.length-checked)+" 条";
+    $("nameFeedback").textContent=summary;
+    clearArchiveSelection();
+    try{
+      await load(true);
+      await fetchNames();
+    }catch{$("nameFeedback").textContent=summary+"。请刷新列表核对。";}
+  }finally{
+    clearArchiveSelection();
+    archiveBusy=false;
+    showCatalog();
+  }
+};
 
 function checkName(){
   const value=$("nextName").value.trim();
@@ -231,9 +346,15 @@ editor.addEventListener("click",e=>{
 shelf.addEventListener("close",()=>{
   catalog=null;
   proposals.clear();previewKeys=[];
+  clearArchiveSelection();
+  archiveErrors.clear();
   $("nameList").replaceChildren();
   $("nameQuery").value="";
 });
+shelf.addEventListener("cancel",e=>{if(archiveBusy)e.preventDefault();});
+shelf.addEventListener("click",e=>{
+  if(archiveBusy&&(e.target===shelf||e.target.closest(".close")))e.stopImmediatePropagation();
+},true);
 $("nextName").oninput=checkName;
 $("mainOnly").checked=localStorage.getItem("mainOnly")==="yes";
 $("mainOnly").onchange=()=>{
@@ -261,18 +382,24 @@ $("previewNames").onclick=async()=>{
   }catch{if(current===catalog)$("nameFeedback").textContent="读取失败，请重试或单独起名。";}
   finally{$("previewNames").disabled=false;}
 };
-$("nameQuery").oninput=showCatalog;
+$("nameQuery").oninput=$("nameProject").onchange=()=>{
+  clearArchiveSelection();
+  $("nameFeedback").textContent="";
+  showCatalog();
+  $("nameList").scrollTop=0;
+};
 $("nameTabs").onclick=e=>{
   const tab=e.target.closest("[data-shelf]");
-  if(!tab)return;
-  shelfTab=tab.dataset.shelf;$("nameQuery").value="";$("nameFeedback").textContent="";
+  if(!tab||archiveBusy)return;
+  clearArchiveSelection();
+  shelfTab=tab.dataset.shelf;$("nameQuery").value="";$("nameProject").value="";$("nameFeedback").textContent="";
   showCatalog();$("nameList").scrollTop=0;
 };
 for(const b of document.querySelectorAll("[data-mask-names]"))b.onclick=()=>$("mask").onclick();
 for(const b of document.querySelectorAll("[data-manage-names]"))b.onclick=()=>openShelf();
 document.addEventListener("click",event=>{
   const b=event.target.closest("[data-name-action]");
-  if(!b||applying||savingName)return;
+  if(!b||applying||savingName||archiveBusy)return;
   const {nameAction:action,targetKey:key}=b.dataset;
   if(action==="open")openThread(b,key);
   else editName(action,key);

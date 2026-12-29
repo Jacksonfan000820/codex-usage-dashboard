@@ -22,7 +22,7 @@ class RpcError(Exception):
 
 def rpc(work, timeout=25):
     """Call trusted Python work(call) with a single deadline for the entire exchange."""
-    exe = shutil.which("codex.exe")
+    exe = shutil.which("codex.exe" if os.name == "nt" else "codex")
     if not exe and os.name == "nt":
         # The desktop app prepends its resources directory to PATH only for its own shells.
         ps = Path(os.environ.get("SystemRoot", "C:/Windows")) / "System32/WindowsPowerShell/v1.0/powershell.exe"

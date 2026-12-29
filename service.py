@@ -13,10 +13,10 @@ from usage import Monitor, Rollout
 
 
 class Board:
-    def __init__(self, home, state, *, allow_switch=False, allow_rename=False):
+    def __init__(self, home, state, *, allow_switch=False, allow_rename=False, allow_archive=False):
         self.monitor = Monitor(home)
         self.allow_switch = allow_switch
-        self.names = Names(self.monitor.home, state, allow_rename=allow_rename)
+        self.names = Names(self.monitor.home, state, allow_rename=allow_rename, allow_archive=allow_archive)
         self.lock = threading.Lock()
         self.alerts = reminders.Reminders(state)
         self.tickets = {}

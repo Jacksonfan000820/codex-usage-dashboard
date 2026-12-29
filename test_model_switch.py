@@ -1,6 +1,7 @@
 """Mocked stdio only. No Codex executable, account, or thread is accessed."""
 import io
 import json
+import os
 import subprocess
 import threading
 import unittest
@@ -36,6 +37,7 @@ class ModelSwitchTests(unittest.TestCase):
     def test_success_verifies_readback_and_exact_method_parameters(self):
         self.replies({}, thread(OLD), thread(OLD), {}, thread(NEW))
         self.assertEqual(switch.change(TID, OLD, NEW), {"ok": True, "model": NEW})
+        self.which.assert_called_once_with("codex.exe" if os.name == "nt" else "codex")
         self.assertEqual(self.launch.call_args.args[0], ["mock/codex.exe", "app-server", "--listen", "stdio://"])
         self.assertFalse(self.launch.call_args.kwargs["shell"])
         self.assertEqual(self.launch.call_args.kwargs["stderr"], subprocess.DEVNULL)

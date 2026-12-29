@@ -152,7 +152,7 @@ def describe(home: Path, ids: list[str]) -> dict[str, dict]:
     return labels
 
 
-def main_index(home: Path, *, targets=None, registered=None) -> list[dict] | None:
+def main_index(home: Path, *, targets=None, registered=None, archived=False) -> list[dict] | None:
     """Index metadata only. None means unavailable, distinct from no eligible threads."""
     try:
         with _index(home) as con:
@@ -162,7 +162,7 @@ def main_index(home: Path, *, targets=None, registered=None) -> list[dict] | Non
             columns = {row[1] for row in con.execute("PRAGMA table_info(threads)")}
             if not {"id", "source", "archived", "updated_at"} <= columns:
                 return None
-            filters = ["archived=0", "source IN ('vscode','cli','exec','desktop','app-server')"]
+            filters = ["archived=?", "source IN ('vscode','cli','exec','desktop','app-server')"]
             for field in ("agent_role", "agent_path", "agent_nickname"):
                 if field in columns:
                     filters.append(f"COALESCE({field},'')=''")
@@ -175,7 +175,7 @@ def main_index(home: Path, *, targets=None, registered=None) -> list[dict] | Non
             fields = ",".join(k if k in columns else "NULL" for k in ("model", "reasoning_effort"))
             sql = (f"SELECT id,updated_at,{fields} FROM threads WHERE " + " AND ".join(filters)
                    + " ORDER BY updated_at DESC,id")
-            rows = [r for r in con.execute(sql) if isinstance(r[0], str)
+            rows = [r for r in con.execute(sql, (int(archived),)) if isinstance(r[0], str)
                     and re.fullmatch(r"[a-zA-Z0-9_-]{12,128}", r[0])]
             ids = [r[0] for r in rows]
             labels = _labels(ids)

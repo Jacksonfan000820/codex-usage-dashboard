@@ -22,12 +22,14 @@
 .nameTools{justify-content:space-between;flex-wrap:wrap;gap:10px;margin-top:12px}
 #nameTabs{max-width:100%;flex-wrap:wrap}
 #nameTabs button{padding:6px 9px;font-size:12px;white-space:nowrap}
-#nameQuery,#nextName{font:inherit;padding:8px 10px;border:1px solid #d6e1db;border-radius:8px;min-width:0}
+#nameQuery,#nameProject,#nextName{font:inherit;padding:8px 10px;border:1px solid #d6e1db;border-radius:8px;min-width:0}
 #nameQuery{font-size:13px;flex:1;max-width:245px;min-width:135px}
+#nameProject{max-width:min(100%,220px);font-size:13px;background:white;color:inherit}
 #nameList{overflow-y:auto;min-height:80px;overscroll-behavior:contain;scrollbar-width:thin;border-block:1px solid var(--line)}
 .nameRow{padding:13px 5px;font-size:14px}
 .nameRow+.nameRow{border-top:1px solid #edf0ee}
 .nameRow div{flex:1;min-width:0;overflow-wrap:anywhere}
+.nameRow input{flex:none;margin:0;accent-color:var(--accent)}
 .nameRow b{font-weight:560}
 .nameRow small{display:block;color:var(--muted);font-size:12px;margin-top:5px}
 .nameRow .nameLink{font-size:13px}
@@ -38,6 +40,10 @@
 #nameExplanation,#renameHelp{font-size:13px;line-height:1.6;color:var(--muted);margin:11px 0}
 #previewNames,#revealCatalog{align-self:flex-start;padding:6px 12px;margin:0 0 12px;border-radius:8px;font-size:13px;background:var(--mint)}
 #nameList:empty{display:none}
+.archiveActions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:12px;font-size:13px}
+#archiveCount{margin-right:auto;color:var(--muted)}
+#archiveApply{padding:8px 13px;border-radius:8px;background:var(--accent);color:white;font-weight:550}
+#archiveApply:disabled{opacity:.45}
 #saveName{padding:9px 15px;font-size:14px;border-radius:8px;color:white;background:var(--accent);font-weight:550}
 #saveName:disabled{opacity:.45}
 #nameEditor .confirm .close{font-size:14px;color:var(--muted)}

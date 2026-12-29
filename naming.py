@@ -7,14 +7,19 @@ import os
 import re
 import secrets
 import sqlite3
+import subprocess
+import sys
 import threading
 import time
-from pathlib import PureWindowsPath
+from pathlib import Path, PureWindowsPath
 from uuid import UUID
 
 import model_switch
 import projects
 from name_suggestions import suggest_project, suggest_thread
+from usage import Rollout, STALE
+
+ARCHIVE_LIMIT = 20
 
 
 class Unavailable(Exception):
@@ -23,6 +28,10 @@ class Unavailable(Exception):
 
 class RenameDisabled(Exception):
     """The local dashboard was started without Codex rename permission."""
+
+
+class ArchiveDisabled(Exception):
+    """The local dashboard was started without archiving permission."""
 
 
 def _uuid(value):
@@ -40,6 +49,13 @@ def _name(value):
     return value.strip()
 
 
+def _main_thread(thread):
+    source = thread.get("source")
+    return not (thread.get("agentRole") or thread.get("agentNickname") or thread.get("parentThreadId")
+                or (isinstance(source, dict) and ("subAgent" in source or "subagent" in source))
+                or thread.get("model") == "codex-auto-review")
+
+
 def _sync(kind, identity, before, after):
     def apply(call):
         project = kind == "project"
@@ -51,10 +67,7 @@ def _sync(kind, identity, before, after):
                 obj = call("project/read", param)["project"]
             else:
                 obj = call("thread/read", {**param, "includeTurns": False})["thread"]
-                source = obj.get("source")
-                if (obj.get("agentRole") or obj.get("agentNickname") or obj.get("parentThreadId")
-                        or (isinstance(source, dict) and ("subAgent" in source or "subagent" in source))
-                        or obj.get("model") == "codex-auto-review"
+                if (not _main_thread(obj)
                         or any(p.casefold() == "archived_sessions" for p in PureWindowsPath(obj.get("path") or "").parts)):
                     raise model_switch.RpcError("该会话不能改名，请在 Codex 中核对。")
             if obj.get("id") != identity or "name" not in obj:
@@ -70,13 +83,54 @@ def _sync(kind, identity, before, after):
     model_switch.rpc(apply)
 
 
+def _sync_archive(home, identity, archived):
+    params = {"threadId": identity}
+
+    def apply(call):
+        def read():
+            thread = call("thread/read", {**params, "includeTurns": False})["thread"]
+            if thread.get("id") != identity or not _main_thread(thread):
+                raise model_switch.RpcError("主对话身份无法核对，请在 Codex 中确认。")
+            status = thread.get("status")
+            state = status.get("type") if isinstance(status, dict) else status
+            if state not in (None, "notLoaded", "idle"):
+                raise model_switch.RpcError("会话正在运行或状态未确认，已跳过。")
+            try:
+                path = Path(thread.get("path") or "").resolve(strict=True)
+                root = path.relative_to(home.resolve()).parts[0]
+            except (OSError, ValueError, IndexError, RuntimeError):
+                raise model_switch.RpcError("会话记录路径无法核对，请在 Codex 中确认。") from None
+            if root not in ("sessions", "archived_sessions") or not path.is_file():
+                raise model_switch.RpcError("会话记录路径无法核对，请在 Codex 中确认。")
+            return root == "archived_sessions", path
+
+        before, path = read()
+        if before == archived:
+            raise model_switch.RpcError("归档状态已变化，请刷新后重新勾选。")
+        if archived:
+            stat = path.stat()
+            if time.time() - stat.st_mtime < STALE:
+                log = Rollout(path)
+                log.read(stat)
+                if log.agent or log.bad or (log.current and log.current.state == "running"):
+                    raise model_switch.RpcError("会话正在运行或日志状态未确认，已跳过。")
+        call("thread/archive" if archived else "thread/unarchive", params)
+        after, _ = read()
+        if after != archived:
+            raise model_switch.RpcError("未能确认归档状态，请刷新列表核对。")
+
+    model_switch.rpc(apply)
+
+
 class Names:
-    def __init__(self, home, state, *, allow_rename=False):
+    def __init__(self, home, state, *, allow_rename=False, allow_archive=False):
         self.home = home
         self.allow_rename = allow_rename
+        self.allow_archive = allow_archive
         self.path = state.with_name("project-labels.json")
         self.lock = threading.Lock()
         self.tickets = {}
+        self.archive_tickets = {}
         self.busy = set()
         self.aliases = {}
         try:
@@ -113,8 +167,16 @@ class Names:
 
     def catalog(self):
         groups, threads, _, _ = self._index()
+        archived, _ = self._archived()
         return dict(projects=list(groups.values()), threads=list(threads.values()),
-                    renameEnabled=self.allow_rename)
+                    archivedThreads=archived, renameEnabled=self.allow_rename, archiveEnabled=self.allow_archive)
+
+    def _archived(self):
+        ids = {}
+        rows = projects.main_index(self.home, targets=ids, archived=True)
+        if rows is None:
+            raise Unavailable("归档索引暂不可用，请稍后再试。")
+        return [row for row in self.decorate(rows) if _uuid(ids.get(row["key"]))], ids
 
     def _preview(self, body):
         keys = body.get("keys")
@@ -147,13 +209,68 @@ class Names:
 
     def _open(self, key):
         sid, _, _, _ = self._resolve("thread", key)
-        if not _uuid(sid) or not hasattr(os, "startfile"):
-            raise Unavailable("仅支持在安装了 Codex 的 Windows 上打开对话。")
+        if not _uuid(sid):
+            raise Unavailable("无法核对对话身份。")
+        url = "codex://threads/" + sid
         try:
-            os.startfile("codex://threads/" + sid)
-        except OSError:
+            if hasattr(os, "startfile"):
+                os.startfile(url)
+            elif sys.platform == "darwin":
+                subprocess.run(["/usr/bin/open", "-b", "com.openai.codex", url],
+                               check=True, timeout=5, capture_output=True)
+            else:
+                raise Unavailable("本机打开对话支持 macOS 和 Windows。")
+        except (OSError, subprocess.SubprocessError):
             raise Unavailable("未能唤起 Codex，请检查客户端的链接关联。") from None
         return dict(ok=True)
+
+    def _prepare_archive(self, body):
+        keys, archived = body.get("keys"), body.get("archived")
+        if (set(body) != {"keys", "archived"} or not isinstance(keys, list)
+                or not 0 < len(keys) <= ARCHIVE_LIMIT or not isinstance(archived, bool)
+                or not all(isinstance(k, str) and re.fullmatch(r"[a-f0-9]{12}", k) for k in keys)
+                or len(keys) != len(set(keys))):
+            raise ValueError
+        if archived:
+            _, threads, ids, _ = self._index()
+            available = set(threads)
+        else:
+            rows, ids = self._archived()
+            available = {row["key"] for row in rows}
+        if not available.issuperset(keys):
+            raise Unavailable("部分对话或归档状态已变化，请刷新后重新勾选。")
+        now = time.monotonic()
+        with self.lock:
+            self.archive_tickets = {token: entry for token, entry in self.archive_tickets.items()
+                                    if entry[0] > now}
+            tickets = {}
+            for key in keys:
+                if len(self.archive_tickets) >= 100:
+                    self.archive_tickets.pop(next(iter(self.archive_tickets)))
+                token = secrets.token_urlsafe(24)
+                self.archive_tickets[token] = (now + 600, key, ids[key], archived)
+                tickets[key] = token
+        return dict(ok=True, tickets=tickets)
+
+    def _apply_archive(self, body):
+        if (set(body) != {"ticket", "confirm"} or body.get("confirm") is not True
+                or not isinstance(body.get("ticket"), str)):
+            raise ValueError
+        with self.lock:
+            entry = self.archive_tickets.pop(body["ticket"], None)
+            if not entry or entry[0] <= time.monotonic():
+                raise Unavailable("确认已失效，请重新勾选。")
+            _, key, identity, archived = entry
+            target = ("thread", key)
+            if target in self.busy:
+                raise Unavailable("此对话已有操作正在处理，请刷新后重试。")
+            self.busy.add(target)
+        try:
+            _sync_archive(self.home, identity, archived)
+            return dict(ok=True, archived=archived)
+        finally:
+            with self.lock:
+                self.busy.discard(target)
 
     def _prepare(self, kind, key):
         identity, current, row, _ = self._resolve(kind, key)
@@ -199,6 +316,10 @@ class Names:
 
     def perform(self, action, body):
         try:
+            if action in ("prepare-archive", "archive"):
+                if not self.allow_archive:
+                    raise ArchiveDisabled
+                return self._prepare_archive(body) if action == "prepare-archive" else self._apply_archive(body)
             if action == "preview-names":
                 return self._preview(body)
             if action in ("open-thread", "prepare-name"):
@@ -250,4 +371,4 @@ class Names:
         except (Unavailable, model_switch.RpcError) as exc:
             return dict(ok=False, error=str(exc))
         except (OSError, sqlite3.Error):
-            return dict(ok=False, error="本机索引或名称设置不可用，请刷新核对。")
+            return dict(ok=False, error="本机索引或对话设置不可用，请刷新核对。")

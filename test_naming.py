@@ -1,4 +1,4 @@
-"""Synthetic, isolated names and deep links only."""
+"""Synthetic, isolated conversation management tests."""
 import http.client
 import json
 import os
@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import patch
 
 import app
-from naming import Names
+from naming import ArchiveDisabled, Names
 import projects
 
 
@@ -78,6 +78,85 @@ class NameTests(unittest.TestCase):
             self.assertFalse(self.manager.perform("open-thread", dict(key=SID[-12:]))["ok"])
             launch.assert_called_once_with("codex://threads/" + SID)
 
+    @unittest.skipIf(hasattr(os, "startfile"), "The Windows opener is covered separately")
+    def test_open_mac_uses_registered_codex_application(self):
+        with patch("naming.sys.platform", "darwin"), patch("naming.subprocess.run") as launch:
+            self.assertTrue(self.manager.perform("open-thread", dict(key=SID[-12:]))["ok"])
+            launch.assert_called_once_with(["/usr/bin/open", "-b", "com.openai.codex", f"codex://threads/{SID}"],
+                                           check=True, timeout=5, capture_output=True)
+
+    def test_archive_permissions_and_targets(self):
+        self.db.execute("UPDATE threads SET archived=1 WHERE id IN (?,?)", (SID,TASK))
+        self.db.commit()
+        body = dict(keys=[SID[-12:]], archived=False)
+        self.assertEqual([row["key"] for row in self.manager.catalog()["archivedThreads"]], [SID[-12:]])
+        with self.assertRaises(ArchiveDisabled):
+            self.manager.perform("prepare-archive", body)
+        self.manager = Names(self.home, self.state, allow_archive=True)
+        renamed = self.manager.perform("prepare-name", dict(kind="thread", key=FOLDER[-12:]))
+        self.assertFalse(renamed["writable"])
+        with patch("model_switch.rpc") as rpc:
+            self.assertTrue(self.manager.perform("prepare-archive", body)["ok"])
+            self.assertFalse(self.manager.perform("prepare-archive", dict(keys=[TASK[-12:]], archived=False))["ok"])
+            self.assertFalse(self.manager.perform("prepare-archive", dict(keys=[SID[-12:]], archived=True))["ok"])
+            with self.assertRaises(ValueError):
+                self.manager.perform("prepare-archive", dict(keys=[SID[-12:]]*2, archived=False))
+            rpc.assert_not_called()
+
+    def test_archive_and_restore_only_report_verified_state(self):
+        self.manager = Names(self.home, self.state, allow_archive=True)
+        session = self.home / "sessions" / f"rollout-demo-{SID}.jsonl"
+        archived = self.home / "archived_sessions" / session.name
+        session.parent.mkdir()
+        archived.parent.mkdir()
+        session.write_text("")
+        calls = []
+
+        def client(method, params):
+            calls.append(method)
+            self.assertEqual(params["threadId"], SID)
+            if method == "thread/read":
+                self.assertFalse(params["includeTurns"])
+                return {"thread": {"id": SID, "status": {"type": "idle"},
+                                   "path": str(archived if archived.exists() else session)}}
+            if method == "thread/archive":
+                session.rename(archived)
+            elif method == "thread/unarchive":
+                archived.rename(session)
+            else:
+                self.fail(method)
+            self.db.execute("UPDATE threads SET archived=? WHERE id=?", (archived.exists(), SID))
+            self.db.commit()
+            return {}
+
+        with patch("model_switch.rpc", side_effect=lambda work: work(client)):
+            for goal in (True, False):
+                result = self.manager.perform("prepare-archive", dict(keys=[SID[-12:]], archived=goal))
+                body = dict(ticket=result["tickets"][SID[-12:]], confirm=True)
+                self.assertEqual(self.manager.perform("archive", body), dict(ok=True, archived=goal))
+                self.assertFalse(self.manager.perform("archive", body)["ok"])
+        self.assertEqual(calls, ["thread/read", "thread/archive", "thread/read",
+                                 "thread/read", "thread/unarchive", "thread/read"])
+
+    def test_archive_leaves_active_thread_alone_and_reports_missing_readback(self):
+        self.manager = Names(self.home, self.state, allow_archive=True)
+        session = self.home / "sessions" / f"rollout-demo-{SID}.jsonl"
+        session.parent.mkdir()
+        session.write_text("")
+        calls = []
+
+        def client(method, _):
+            calls.append(method)
+            return {"thread": {"id": SID, "status": {"type": status}, "path": str(session)}}
+
+        with patch("model_switch.rpc", side_effect=lambda work: work(client)):
+            for status, expected_calls in (("active", 1), ("idle", 3)):
+                calls.clear()
+                result = self.manager.perform("prepare-archive", dict(keys=[SID[-12:]], archived=True))
+                result = self.manager.perform("archive", dict(ticket=result["tickets"][SID[-12:]], confirm=True))
+                self.assertFalse(result["ok"])
+                self.assertEqual(len(calls), expected_calls)
+
     def test_preview_only_requested_unnamed_mains(self):
         keys = [sid[-12:] for sid in (SID, FOLDER, TASK, SID)]
         with patch("model_switch.rpc") as rpc:
@@ -118,6 +197,9 @@ class NameTests(unittest.TestCase):
                                 self.assertEqual(suggestion, {"ok": True, "suggestion": "排查网页界面"})
                             status, _ = post("rename", ticket=prepared["ticket"], name="改名", confirm=True)
                             self.assertEqual(status, 403)
+                        for action, args in (("prepare-archive", dict(keys=[SID[-12:]], archived=True)),
+                                             ("archive", dict(ticket="example", confirm=True))):
+                            self.assertEqual(post(action, **args)[0], 403)
                         rpc.assert_not_called()
                 finally:
                     server.shutdown()
@@ -209,7 +291,8 @@ class NameTests(unittest.TestCase):
             thread.start()
             try:
                 with patch.object(server.board.names,"perform") as act:
-                    for path in ("/api/open-thread","/api/prepare-name","/api/suggest-name","/api/preview-names","/api/rename"):
+                    for path in ("/api/open-thread","/api/prepare-name","/api/suggest-name","/api/preview-names","/api/rename",
+                                 "/api/prepare-archive","/api/archive"):
                         conn=http.client.HTTPConnection(*server.server_address, timeout=3)
                         try:
                             conn.request("POST",path,body="{}",headers={"X-Codex-Dashboard":"1",
