@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Codex 用量看板</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' fill='%23141c19' rx='10'/%3E%3Cpath d='m8 11 7 7-7 7m10 0h9' fill='none' stroke='white' stroke-linecap='round' stroke-width='3'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/ui.css">
+  <link rel="stylesheet" href="/tree.css">
+  <link rel="stylesheet" href="/insights.css">
+  <link rel="stylesheet" href="/analysis.css">
+  <link rel="stylesheet" href="/health.css">
+  <link rel="stylesheet" href="/recommend.css">
+  <script src="/ui.js" defer></script>
+  <script src="/tree.js" defer></script>
+  <script src="/insights.js" defer></script>
+  <script src="/analysis.js" defer></script>
+  <script src="/health.js" defer></script>
+  <script src="/recommend.js" defer></script>
+</head>
+<body>
+<svg aria-hidden="true" class="defs" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-left" viewBox="0 0 20 20"><path d="m12 5-5 5 5 5"/></symbol>
+  <symbol id="i-right" viewBox="0 0 20 20"><path d="m8 5 5 5-5 5"/></symbol>
+  <symbol id="i-down" viewBox="0 0 20 20"><path d="m5 8 5 5 5-5"/></symbol>
+  <symbol id="i-cal" viewBox="0 0 20 20"><rect x="2.7" y="4" width="14.6" height="13.2" rx="2.4"/><path d="M6.4 2.4v3.1m7.2-3.1v3.1M3 8.2h14"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 20 20"><path d="M1.6 10c4.5-8.1 12.3-8.1 16.8 0-4.5 8.1-12.3 8.1-16.8 0Z"/><circle cx="10" cy="10" r="2.4"/></symbol>
+  <symbol id="i-mask" viewBox="0 0 20 20"><path d="M2 2l16 16M7 5c4.4-1.7 8.6.7 11.3 5a18 18 0 0 1-2.6 3.3M12.8 15C8.4 16.8 4.1 14 1.7 10a18 18 0 0 1 2.6-3.3M8.2 8.2a2.5 2.5 0 0 0 3.6 3.6"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 20 20"><path d="M17.2 8A7.5 7.5 0 0 0 3.5 6.4L2.4 8m0-4.9V8h4.7m-4.3 4a7.5 7.5 0 0 0 13.7 1.6l1.1-1.6m0 4.9V12h-4.7"/></symbol>
+  <symbol id="i-search" viewBox="0 0 20 20"><circle cx="8.4" cy="8.4" r="5.9"/><path d="m13 13 4.5 4.5"/></symbol>
+  <symbol id="i-info" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.6"/><path d="M10 9v4.4m0-7v.2"/></symbol>
+  <symbol id="i-pie" viewBox="0 0 20 20"><path d="M8.3 2.4a7.7 7.7 0 1 0 9.3 9.3H8.3zM11.2 2.4v6.2h6.3a7.5 7.5 0 0 0-6.3-6.2Z"/></symbol>
+  <symbol id="i-close" viewBox="0 0 20 20"><path d="m5 5 10 10M5 15 15 5"/></symbol>
+</svg>
+<header>
+  <div class="wrap nav">
+    <h1><svg class="brand" viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="10" fill="#17211e"/><path d="m8.5 11 6.3 6-6.3 6" stroke="white" fill="none" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M18 23h7" stroke="#6ce4bd" stroke-width="2.6" stroke-linecap="round"/></svg>Codex<span>用量看板</span></h1>
+    <span class="live" id="live" role="status">读取中</span>
+    <div class="actions">
+      <span id="fresh"></span>
+      <button id="refresh" class="icon" aria-label="立即刷新" title="立即刷新"><svg><use href="#i-refresh"/></svg></button>
+      <button id="mask" class="icon" aria-label="隐藏会话名称" title="隐藏会话名称"><svg><use href="#i-eye"/></svg></button>
+      <div class="calendar">
+        <button class="icon" id="prev" aria-label="前一天"><svg><use href="#i-left"/></svg></button>
+        <button id="dateBtn"><svg><use href="#i-cal"/></svg><span id="dateText">今天</span></button>
+        <input id="date" type="date" aria-label="选择统计日期" min="2021-01-01" tabindex="-1">
+        <button class="icon" id="next" aria-label="后一天"><svg><use href="#i-right"/></svg></button>
+      </div>
+    </div>
+  </div>
+</header>
+<main class="wrap">
+  <div id="notice" role="alert" hidden></div>
+  <div class="overview">
+    <section class="speed">
+      <div class="section-head">
+        <h2>输出速度<button class="icon info" aria-label="查看统计口径" title="查看统计口径"><svg><use href="#i-info"/></svg></button></h2>
+        <div id="tiers" class="pills" aria-label="服务模式筛选"></div>
+      </div>
+      <div class="primary">
+        <div class="value">
+          <strong id="speed">—</strong><span class="unit">tok/s</span>
+          <div id="compare" class="secondary">等待本机记录</div>
+        </div>
+        <div class="plot" id="plot"></div>
+      </div>
+      <div class="focus">
+        <span id="activeState" class="state"></span>
+        <button id="pick" title="切换轮次" disabled><span id="subject">读取会话中…</span><svg><use href="#i-down"/></svg></button>
+        <span id="focusedModel"></span>
+        <button id="follow" hidden>跟随最新</button>
+      </div>
+      <dl class="kpis">
+        <div><dt>本轮输出</dt><dd id="roundOut">—</dd></div>
+        <div><dt>已用时间</dt><dd id="elapsed">—</dd></div>
+        <div><dt>响应次数</dt><dd id="responses">—</dd></div>
+        <div><dt>本轮用量</dt><dd id="roundTotal">—</dd></div>
+      </dl>
+    </section>
+    <section class="daily">
+      <div class="section-head">
+        <h2 id="dayTitle">今日用量</h2>
+        <label class="select"><span id="modelText">全部模型</span><svg><use href="#i-down"/></svg><select id="model" aria-label="按模型筛选"></select></label>
+      </div>
+      <div class="dayNum"><strong id="total">—</strong><span class="unit">tokens</span></div>
+      <div class="secondary" id="summary">本机 Codex 会话</div>
+      <div id="breakdown"></div>
+      <dl class="detail">
+        <div><dt><i class="swatch input"></i>输入</dt><dd id="input">—</dd></div>
+        <div><dt><i class="swatch output"></i>输出</dt><dd id="output">—</dd></div>
+        <div><dt>缓存命中率</dt><dd id="cache">—</dd></div>
+      </dl>
+    </section>
+  </div>
+  <section class="insights" aria-label="额度及消耗">
+    <button class="metric" id="quotaCard" title="查看重置历史与提醒设置">
+      <span id="windowTitle">额度剩余</span><b id="remaining">—</b>
+      <span class="metricBar" id="quotaBar"></span><small id="quotaSource">等待读取</small>
+    </button>
+    <button class="metric" id="resetCard">
+      <span>下次重置 <span class="bell" id="bell">提醒</span></span><b id="deadline">—</b>
+      <small id="countdown">查看重置记录</small>
+    </button>
+    <button class="metric" id="paceCard">
+      <span id="paceTitle">近 1 小时消耗</span><b id="burn">—</b><small id="shortBurn">包括缓存输入</small>
+    </button>
+    <button class="metric" id="estimateCard">
+      <span>额度预测 <span id="riskBadge" class="riskTag" hidden></span></span><b id="estimate">—</b><small id="slope">按额度变化计算</small>
+    </button>
+    <button class="metric" id="rankCard">
+      <span id="rankTitle">本机近 7 天排名</span><b id="position">—</b><small id="rankHint">查看每日用量 ›</small>
+    </button>
+  </section>
+  <button id="healthCard" aria-haspopup="dialog" aria-controls="analysisPanel" disabled>
+    <span class="healthTitle">
+      <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M1 10h4l3-7 4 14 3-7h4"/></svg>
+      用量健康度 <b id="healthLevel">读取中</b>
+    </span>
+    <span id="healthChange">正在载入历史记录</span>
+    <span class="healthBudget"><b id="healthRisk"></b><span id="healthAllowance"></span></span>
+    <span class="healthTop"><span>用量最多</span><b class="truncate" id="healthLeader"></b><span id="healthShare"></span></span>
+    <svg class="healthArrow" aria-hidden="true"><use href="#i-right"/></svg>
+  </button>
+  <div id="announcement" hidden role="status"></div>
+  <section class="activity">
+    <div class="bar">
+      <nav aria-label="统计视图">
+        <button data-view="recent" aria-pressed="true">最近会话</button>
+        <button data-view="active" aria-pressed="false">进行中<span id="activeCount">0</span></button>
+        <button data-view="analysis" aria-pressed="false">项目分析</button>
+        <button data-view="models" aria-pressed="false"><svg><use href="#i-pie"/></svg>模型用量</button>
+      </nav>
+      <div class="tableTools">
+        <button id="recommend" aria-haspopup="dialog" aria-controls="recommendPanel" disabled>
+          <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M8 3c.9 5 2 6.1 7 7-5 .9-6.1 2-7 7-.9-5-2-6.1-7-7 5-.9 6.1-2 7-7ZM15 1v5m-2.5-2.5h5M16 14v4m-2-2h4"/></svg>一键智能推荐
+        </button>
+        <button id="expandAll">全部展开</button>
+        <label class="search"><svg><use href="#i-search"/></svg><input type="search" id="search" autocomplete="off" aria-label="搜索项目、对话或模型" placeholder="搜索项目、对话或模型"></label>
+      </div>
+    </div>
+    <div id="table"></div>
+    <div id="empty" class="empty">正在汇总本机用量…</div>
+  </section>
+  <footer><span>仅本机记录 · 每 5 秒更新</span><button class="info">统计说明 <svg><use href="#i-info"/></svg></button></footer>
+</main>
+<dialog id="help">
+  <section>
+    <div class="section-head"><h2>统计说明</h2><button class="icon close" aria-label="关闭"><svg><use href="#i-close"/></svg></button></div>
+    <dl class="notes">
+      <dt>统计范围</dt><dd>按本地日期汇总本机仍保留的 Codex 用量事件，包含有记录的子任务和归档会话。其他设备、云端和没有用量事件的记录可能缺失。数据只供观察，不能据此核算账单或套餐余量。</dd>
+      <dt>用量与缓存</dt><dd>输入加输出为总用量。缓存命中率为缓存输入除以全部输入。缓存已经计入输入，推理已经计入输出。重复的累计快照只记一次。鼠标停在缩写数字上可看精确值。</dd>
+      <dt>速度与耗时</dt><dd>本轮选中范围的输出除以轮次耗时，包含工具调用、推理与等待。进行中按当前时间估算，分母在增加时速度可能下降。对比值为当天最近至多 10 个已完成轮次的平均速度，不含当前选中轮次。</dd>
+      <dt>会话与轮次</dt><dd>点会话可看各轮明细。表格按天汇总，速度按总输出除以累计用时。一天内的跨日部分按事件时间归属，耗时在零点切分。同一轮切换模型时按响应归类，筛选后的耗时仍按整轮计算。</dd>
+      <dt>正在进行的任务</dt><dd>有开始记录且没有结束或中止记录，最近 5 分钟内有进展，就标为进行中。长时间等待会标为未确认。这里只判断日志状态，不会控制任务。</dd>
+      <dt>项目与模型</dt><dd>展开项目和对话可查看各轮。点已结束的主对话右侧双箭头可设置下一轮模型，历史用量保留原模型。子任务单列，项目总量包含子任务。切换模式或模型会筛选上方用量和下方列表。项目分析还会应用搜索条件，账户额度与本机排名不受筛选影响。</dd>
+      <dt>预测与排名</dt><dd>额度预测始终使用当前账号样本，与所选历史日期无关。排名按所选日向前统计，仅使用本机有用量的日期。可切换近 7 天、30 天、90 天或全部历史。</dd>
+      <dt>隐私与提醒</dt><dd>默认隐藏项目和对话名，点眼睛可显示。名称仍会传给本机页面。关掉网页后，提醒会持续到看板进程退出。点「下次重置」可调整提醒。</dd>
+      <dt>可选权限</dt><dd>默认不查账号，也不能改对话。用 --official 启动可每 10 分钟查询一次额度。用 --allow-switch 启动可修改对话设置。要关闭权限，请在原终端按 Ctrl+C 停止服务，再去掉相应参数启动。</dd>
+    </dl>
+  </section>
+</dialog>
+<dialog id="alertPanel"><section>
+  <div class="section-head"><h2>额度与重置提醒</h2><button class="icon close" aria-label="关闭"><svg><use href="#i-close"/></svg></button></div>
+  <p class="caption" id="accountDetail"></p>
+  <div id="prefs"></div>
+  <p role="status" class="caption" id="saved"></p>
+  <div class="section-head"><h2 id="resetTitle">重置历史</h2></div>
+  <div id="history"></div>
+</section></dialog>
+<dialog id="analysisPanel" aria-label="用量健康度、额度预测与本机排名"><section>
+  <div class="section-head">
+    <div class="pills" id="analysisTabs">
+      <button data-detail="health" aria-pressed="false">用量健康度</button>
+      <button data-detail="forecast" aria-pressed="true">额度预测</button>
+      <button data-detail="history" aria-pressed="false">本机排名</button>
+    </div>
+    <button class="icon close" aria-label="关闭"><svg><use href="#i-close"/></svg></button>
+  </div>
+  <div id="healthPane" hidden>
+    <div class="healthHead">
+      <div><small id="healthScope"></small><h2 id="healthVerdict"></h2></div>
+      <strong id="healthDelta"></strong>
+    </div>
+    <div id="healthChart" aria-label="前七天与所选日的用量对比"></div>
+    <p id="healthContext"></p>
+    <div id="healthMetrics"></div>
+    <button id="healthQuota" type="button"><span id="healthAdvice"></span><svg aria-hidden="true"><use href="#i-right"/></svg></button>
+    <div id="healthSources"></div>
+    <p id="healthMethod"></p>
+  </div>
+  <div id="forecastPane">
+    <div class="forecastHead"><div><small id="forecastLead">当前额度</small><h2 id="forecastHeadline">等待样本</h2></div><span id="confidence"></span></div>
+    <p class="caption" id="budget"></p>
+    <div id="scenarios"></div>
+    <div class="bands" id="bands"></div>
+    <p id="forecastDetail" class="caption"></p>
+    <details class="method"><summary>历史误差与计算方法</summary>
+      <div id="errors"></div>
+      <p>按整点回看过去 7 天，只用当时已有的额度数据，比较 1 小时和 3 小时后的实测剩余。目标前后 10 分钟内需有同周期样本。满 5 次才展示按平均绝对误差上下浮动的参考范围。</p>
+      <p>习惯速度用可比较时段的总消耗除以覆盖时长，包含空闲，跨重置或间隔超过 24 小时的记录不计。至少需覆盖两个 24 小时段。</p>
+      <p>可信度反映采样跨度、可回测次数和误差。风险按当前速度推算，预计提前用尽为高，接近每小时预算的 80% 或以上为中，其余为低。停用、模型变化和其他设备活动都会改变预测。</p>
+    </details>
+    <p class="caption paceNote" id="paceDetail"></p>
+  </div>
+  <div id="historyPane" hidden>
+    <div class="rankHead"><h2 id="rankDay">每日用量</h2><div class="pills" id="rankSpans" aria-label="排名时间范围">
+      <button data-span="7">7 天</button><button data-span="30">30 天</button>
+      <button data-span="90">90 天</button><button data-span="0">全部</button>
+    </div></div>
+    <div id="rankSummary" role="status"></div>
+    <div id="ranking"></div>
+    <p class="caption" id="rankFoot"></p>
+  </div>
+</section></dialog>
+<dialog id="recommendPanel" aria-labelledby="recommendTitle"><section>
+  <div class="section-head">
+    <h2 id="recommendTitle">智能选模</h2>
+    <select id="recommendMode" aria-label="推荐策略">
+      <option value="balanced">智能均衡</option><option value="quality">质量优先</option><option value="save">额度节省</option>
+    </select>
+    <button class="icon close" aria-label="关闭"><svg><use href="#i-close"/></svg></button>
+  </div>
+  <p class="recNote" id="recNote">根据本机对话名和项目名给出建议。</p>
+  <div class="recFilters">
+    <div id="recommendScopes" class="pills" aria-label="会话范围">
+      <button data-scope="all" aria-pressed="true">全部主对话</button>
+      <button data-scope="day" aria-pressed="false">当日</button>
+      <button data-scope="ready" aria-pressed="false">可切换</button>
+    </div>
+    <input id="recommendQuery" type="search" aria-label="查找推荐" placeholder="搜索项目、对话或模型" autocomplete="off">
+  </div>
+  <p id="recommendInfo" role="status"></p>
+  <div id="recommendList" tabindex="0" aria-label="模型与推理强度建议"></div>
+  <div class="batchBar" id="batchBar" hidden>
+    <div class="batchSummary">
+      <label><input type="checkbox" id="batchAll">全选可调整项</label>
+      <span id="batchInfo" role="status"></span>
+    </div>
+    <button type="button" id="batchApply" disabled>一键切换</button>
+    <button type="button" id="batchStop" hidden>停止后续</button>
+  </div>
+  <p class="recFoot" id="recFoot" hidden>点击即按勾选项切换下一轮的模型和推理强度，不再弹窗。不会发送消息或修改历史用量。</p>
+</section></dialog>
+<dialog id="modelPanel" aria-label="切换对话模型"><section>
+  <div class="section-head"><h2>切换对话模型</h2><button class="icon close" aria-label="关闭"><svg><use href="#i-close"/></svg></button></div>
+  <h3 id="switchName"></h3><p id="previousModel" class="caption"></p>
+  <label class="newModel">下一轮模型 <select id="newModel"></select></label>
+  <p id="effortAdvice" hidden></p>
+  <p class="caption">确认后仅更新该对话的后续模型，不发送消息，不改历史用量。若 Codex 正占用该对话，将停止切换。账号可用模型以客户端为准。</p>
+  <p id="switchStatus" role="status"></p>
+  <div class="confirm"><button class="close">关闭</button><button id="changeModel">确认切换</button></div>
+</section></dialog>
+<dialog id="rounds">
+  <section>
+    <div class="section-head"><h2 id="roundTitle">选择轮次</h2><button class="icon close" aria-label="关闭"><svg><use href="#i-close"/></svg></button></div>
+    <p id="roundNote"></p><div id="roundList"></div>
+  </section>
+</dialog>
+</body>
+</html>

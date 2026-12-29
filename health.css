@@ -1,0 +1,97 @@
+#healthCard,.healthTitle,.healthTop,.healthBudget,.healthHead{
+  display:flex;align-items:center;gap:10px;min-width:0
+}
+#healthCard{
+  width:100%;margin:16px 0 0;padding:13px 17px;gap:20px;white-space:nowrap;
+  border:1px solid #e2ebe7;border-radius:11px;background:#f7faf9;
+  color:#5d6b66;font-size:13px;text-align:left;justify-content:flex-start
+}
+#healthCard:hover{background:#f0f7f4;border-color:#c9ded5}
+.healthTitle,.healthBudget{flex:none}
+.healthTitle{font-size:14px;color:var(--ink);font-weight:600;gap:8px}
+.healthTitle svg,.healthArrow{color:var(--accent)}
+#healthLevel{border-radius:5px;padding:2px 7px;background:#e8edeb;font-size:12px;color:#606c67}
+#healthLevel[data-level=normal],#healthLevel[data-level=light]{background:#daf1e7;color:#037856}
+#healthLevel[data-level=heavy]{background:#faead7;color:#9b511e}
+.healthBudget,.healthTop{border-left:1px solid #dce6e1;padding-left:20px;gap:8px}
+.healthTop{flex:1}
+.healthTop>span:not(:first-child),.healthTop>b{color:var(--ink)}
+.healthTop>b,.healthBudget>b{font-weight:560}
+#healthRisk[data-risk=low]{color:#007a5b}
+#healthRisk:is([data-risk=high],[data-risk=medium],[data-risk=empty]),#healthDelta[data-level=heavy],
+#healthQuota:is([data-risk=high],[data-risk=medium],[data-risk=empty]) b{color:#a55821}
+.healthArrow{margin-left:auto}
+#healthCard~.activity{margin-top:10px}
+.healthHead{justify-content:space-between;margin:19px 0 10px;flex-wrap:wrap}
+.healthHead small,#healthContext,#healthMethod{color:var(--muted);font-size:12px;line-height:1.65}
+#healthVerdict{font-size:21px;margin-top:3px;font-weight:620}
+#healthDelta{color:var(--accent);font-size:15px;font-weight:550}
+#healthChart{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));padding-top:5px}
+#healthChart>div{min-width:0;display:grid;text-align:center;font-size:11px;color:#667571;gap:5px}
+#healthChart>div.selectedDay{font-weight:650;color:var(--accent)}
+#healthChart svg{display:block;width:100%;height:62px;stroke:none;color:#c5ded6}
+#healthChart .selectedDay svg{color:#0b9e76}
+#healthContext{margin:10px 0}
+#healthMetrics>div,#healthSources>div{
+  display:grid;align-items:baseline;text-align:right;gap:6px;
+  grid-template-columns:1.05fr 1fr 1fr .9fr;font-size:13px;
+  padding:7px 0;border-bottom:1px solid #edf0ef
+}
+#healthMetrics>div>:first-child,#healthSources>div>:first-child{text-align:left}
+#healthMetrics>div:first-child,#healthSources>div:first-child{font-size:12px;color:var(--muted)}
+#healthPane b{font-weight:570}
+#healthQuota{
+  display:flex;width:100%;justify-content:space-between;text-align:left;gap:10px;
+  border:1px solid var(--line);border-radius:10px;padding:11px 13px;margin:14px 0;
+  background:#f6f9f8;font-size:13px
+}
+#healthQuota:hover{border-color:#c2dbd3}
+#healthQuota:is([data-risk=high],[data-risk=empty]){background:#fff9f3;border-color:#f0e3d4}
+#healthAdvice span{display:block;margin-top:4px;color:#52605b}
+#healthSources>div{grid-template-columns:minmax(0,1fr) 16% 14% 18%}
+#healthSources:not(:empty){margin-top:10px}
+#healthSources small{color:var(--muted);margin-right:7px;font-size:11px}
+#healthMethod:not(:empty){margin-top:14px}
+@media(max-width:1020px){
+  #healthCard{gap:12px;padding:12px 13px;font-size:12px}
+  .healthBudget,.healthTop{padding-left:12px}
+}
+@media(max-width:890px){
+  #healthCard{display:grid;grid-template-columns:auto 1fr auto;gap:6px 12px}
+  .healthArrow{grid-area:1/3}
+  .healthBudget{grid-area:2/1/3/3;border:0;padding:0}
+  .healthTop{grid-area:3/1/4/3;border:0;padding:0}
+}
+@media(min-width:580px) and (max-width:890px){
+  #healthCard{grid-template-columns:auto minmax(0,1fr) minmax(0,1.6fr) auto}
+  .healthArrow{grid-area:1/4/3/5}
+  .healthBudget{grid-area:2/1/3/3}
+  .healthTop{grid-area:1/3/3/4;display:grid;grid-template-columns:1fr auto;height:100%;border-left:1px solid #dce6e1;padding-left:14px;gap:3px 6px}
+  .healthTop>span:first-child{grid-column:1/-1}
+}
+@media(max-width:530px){
+  .healthHead{gap:4px;margin:14px 0 6px}
+  #healthVerdict{font-size:18px}
+  #healthDelta{font-size:13px}
+  #healthChart>div{font-size:10px}
+  #healthChart>div>span:first-child{display:none}
+  #healthChart svg{height:46px}
+  #healthMetrics>div,#healthSources>div{gap:4px;font-size:12px}
+  #healthSources>div{grid-template-columns:minmax(0,1fr) 17% 14% 22%}
+  #healthMetrics>div:first-child,#healthSources>div:first-child{font-size:11px}
+  #healthRisk,#healthAllowance{font-size:12px}
+  #healthChange{white-space:normal}
+}
+@media(max-width:410px){
+  #healthCard{padding:10px;gap:6px 8px}
+  #healthCard .healthTitle{font-size:13px;gap:5px}
+  #healthCard .healthTitle svg{display:none}
+  #healthLevel{padding:2px 4px;font-size:11px}
+  #healthChange{font-size:11px}
+  #analysisTabs button{font-size:12px;padding:4px 5px;min-width:0;white-space:nowrap}
+  #healthSources>div,#healthMetrics>div{font-size:11px}
+  #healthSources small{display:block}
+  #healthSources>div{grid-template-columns:minmax(0,1fr) 19% 15% 23%;align-items:center}
+  #healthSources>div:first-child{font-size:10px}
+  #healthChart>div{font-size:9px}
+}

@@ -1,0 +1,29 @@
+# Runtime state and private data
+local/
+.codex/
+sessions/
+archived_sessions/
+.env
+.env.*
+auth.json
+credentials*
+*.pem
+*.key
+*.sqlite*
+*.db
+*.db-*
+*.jsonl
+*.log
+*.bak
+*.zip
+
+# Development
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+node_modules/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

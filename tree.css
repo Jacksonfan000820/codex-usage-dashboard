@@ -1,0 +1,52 @@
+.tree-line {
+  display:flex; align-items:center; gap:7px; width:clamp(200px,26vw,360px);
+  --step:19px;
+}
+.tree-line .title,.tree-line .meta,.tree-text {min-width:0;max-width:100%}
+.tree-text {flex:1}
+.tree-line .tree-chevron {height:15px;width:15px;color:#74827d;transition:transform .14s}
+tr[aria-expanded=true] .tree-chevron {transform:rotate(90deg)}
+.tree-project {background:#f5f8f7}
+.tree-project[data-key]:hover {background:#edf4f1}
+.tree-project td {height:46px;font-weight:570}
+.tree-project .title {font-weight:630}
+.tree-line .tree-folder {color:#31836d;width:17px;height:17px;fill:#e1f3ed}
+.tree-size {font-size:11px;font-weight:450;color:var(--muted);flex:none}
+.tree-session .tree-line {padding-left:var(--step)}
+.tree-session .arrow {padding-right:0}
+.tree-switch {width:27px;height:28px;border-radius:7px;color:#65736e}
+.tree-switch:hover,.tree-switch:focus-visible {background:var(--mint)}
+.tree-switch span {display:none}
+@media(min-width:1111px){
+  .tree-switch {width:57px;gap:3px;color:var(--accent);font-size:12px}
+  .tree-switch span {display:inline}
+}
+.tree-turn .tree-line {padding-left:calc(2 * var(--step))}
+.tree-turn td {height:53px;color:#56635e;font-size:13px}
+.tree-turn .title {font-size:13px;font-weight:500}
+.tree-turn .meta {font-size:11px;margin-top:1px}
+.tree-turn.selected .title,.tree-turn.selected .arrow {color:var(--accent)}
+.tree-elbow {width:11px;height:11px;border:solid #ccd7d2;border-width:0 0 1px 1px;border-bottom-left-radius:4px;flex:none;margin:0 2px 8px}
+@media(max-width:920px){
+  .tree-line {width:26vw;--step:14px;gap:5px}
+  .tree-size {font-size:10px}
+}
+@media(max-width:755px){
+  .tree-line {width:30vw}
+  .tree-session .title,.tree-project .title{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere}
+  .tree-session td:first-child,.tree-project td:first-child{padding-top:6px;padding-bottom:6px}
+  .tree-project td {height:40px}
+  .tree-switch {width:23px}
+  .tree-switch svg {min-width:15px}
+}
+@media(max-width:570px){
+  .tree-line {width:34vw;gap:3px;--step:9px}
+  .tree-line .tree-folder,.tree-size {display:none}
+  .tree-turn td,.tree-turn .title {font-size:12px}
+  .tree-line .tree-chevron {width:13px}
+  .tree-elbow {width:7px;margin-left:1px}
+  .tree-line .dot {margin-right:4px;width:6px;height:6px}
+}
+@media(max-width:410px){
+  .tree-line {width:39vw}
+}
